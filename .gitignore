@@ -1,0 +1,20 @@
+# Build outputs
+build/
+*.uf2
+*.elf
+*.bin
+*.hex
+*.map
+*.dis
+
+# Generated SDK / linker files
+pico_sdk_import.cmake
+bootloader/memmap_bootloader.ld
+app/memmap_app.ld
+
+# IDE & OS
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
