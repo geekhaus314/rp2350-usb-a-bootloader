@@ -7,6 +7,18 @@ on:
     branches: [ main ]
 
 jobs:
+  host-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure & run host tests
+        run: |
+          cmake -S tests -B build-host
+          cmake --build build-host
+          ctest --test-dir build-host --output-on-failure
+
   build:
     runs-on: ubuntu-latest
     steps:
@@ -23,7 +35,7 @@ jobs:
           git clone --depth 1 --recurse-submodules https://github.com/raspberrypi/pico-sdk.git "$GITHUB_WORKSPACE/pico-sdk"
           echo "PICO_SDK_PATH=$GITHUB_WORKSPACE/pico-sdk" >> "$GITHUB_ENV"
 
-      - name: Configure linker scripts
+      - name: Configure SDK import
         run: ./scripts/setup_linker.sh
 
       - name: Configure & Build
@@ -38,4 +50,5 @@ jobs:
           path: |
             build/bootloader/rp2350_bootloader.uf2
             build/app/rp2350_app.uf2
+            build/app/rp2350_app_store.uf2
             build/rp2350_combined.uf2
