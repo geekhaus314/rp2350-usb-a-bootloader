@@ -54,6 +54,19 @@ void unlock_kernel(uint32_t save) {
     spin_unlock(g_lock, save);
 }
 
+void fifo_reschedule_irq() {
+    multicore_fifo_drain();
+    multicore_fifo_clear_irq();
+    grid_trigger_pendsv();
+    __sev();
+}
+
+void install_fifo_irq() {
+    uint irq = SIO_FIFO_IRQ_NUM(get_core_num());
+    irq_set_exclusive_handler(irq, fifo_reschedule_irq);
+    irq_set_enabled(irq, true);
+}
+
 void trace_push(TraceKind kind, uint8_t from_id, uint8_t to_id) {
     uint32_t slot = g_trace_head++ % config::kTraceDepth;
     g_trace[slot] = TraceEvent{g_ticks, static_cast<uint8_t>(get_core_num()), from_id, to_id, kind};
@@ -111,14 +124,14 @@ bool tick_callback(repeating_timer_t*) {
     lock_kernel(&save);
     refresh_sleepers_locked();
     unlock_kernel(save);
-    grid_trigger_pendsv();
-    __sev();
+    grid_request_reschedule();
     return true;
 }
 
 void core1_main() {
     exception_set_exclusive_handler(PENDSV_EXCEPTION, grid_pendsv_handler);
     exception_set_priority(PENDSV_EXCEPTION, PICO_LOWEST_EXCEPTION_PRIORITY);
+    install_fifo_irq();
 
     uint32_t save;
     lock_kernel(&save);
@@ -143,6 +156,14 @@ void core1_main() {
 extern "C" void grid_trigger_pendsv(void) {
     // PendSV set-pending bit in ICSR
     *((volatile uint32_t*)0xE000ED04) = 1u << 28;
+}
+
+extern "C" void grid_request_reschedule(void) {
+    grid_trigger_pendsv();
+    __sev();
+    if (multicore_fifo_wready()) {
+        multicore_fifo_push_blocking(0x47524944u);  // 'GRID'
+    }
 }
 
 extern "C" uint32_t* __not_in_flash_func(grid_switch_context)(uint32_t* old_sp) {
@@ -189,7 +210,7 @@ static uint32_t* paint_and_init_stack(uint32_t* stack, size_t words, CellFn fn, 
     *(--sp) = 0;                                             // r2
     *(--sp) = 0;                                             // r1
     *(--sp) = reinterpret_cast<uint32_t>(arg);               // r0
-    // Software frame: r4-r11, lr, then s16-s31 (s16 stored first / lower address)
+    // Software frame, low to high: r4-r11, pad, EXC_RETURN, then the hardware frame.
     *(--sp) = kExcReturnPsp;
     *(--sp) = 0;  // pad so the software frame stays 8-byte aligned
     for (int i = 0; i < 8; ++i) {
@@ -214,7 +235,14 @@ void kernel_init() {
 
 int cell_create(const char* name, CellFn fn, void* arg, uint32_t* stack, size_t words,
                 uint8_t priority, int8_t affinity, bool migratable) {
+    uint32_t save = 0;
+    if (g_started) {
+        lock_kernel(&save);
+    }
     if (g_cell_count >= config::kMaxCells || stack == nullptr || words < 64) {
+        if (g_started) {
+            unlock_kernel(save);
+        }
         return -1;
     }
     if (priority >= config::kMaxPrio) {
@@ -236,6 +264,10 @@ int cell_create(const char* name, CellFn fn, void* arg, uint32_t* stack, size_t 
     cell.sp = paint_and_init_stack(stack, words, fn, arg);
     cell.wake_us = 0;
     cell.switches = 0;
+    if (g_started) {
+        unlock_kernel(save);
+        grid_request_reschedule();
+    }
     return id;
 }
 
@@ -247,6 +279,7 @@ void kernel_start() {
     g_started = true;
 
     multicore_launch_core1(core1_main);
+    install_fifo_irq();
 
     uint32_t save;
     lock_kernel(&save);
@@ -268,7 +301,6 @@ void kernel_start() {
 
 void yield() {
     grid_trigger_pendsv();
-    // Allow PendSV to run
     __asm volatile("isb");
 }
 
@@ -393,7 +425,7 @@ void mutex_unlock(Mutex* mutex) {
         }
     }
     unlock_kernel(save);
-    yield();
+    grid_request_reschedule();
 }
 
 void sem_init(Semaphore* sem, int16_t initial) {
@@ -438,7 +470,7 @@ void sem_release(Semaphore* sem) {
         sem->count += 1;
     }
     unlock_kernel(save);
-    __sev();
+    grid_request_reschedule();
 }
 
 int trace_copy(TraceEvent* out, int max_events) {

@@ -22,6 +22,7 @@ grid_pendsv_handler:
     .type grid_start_first_cell, %function
     .thumb_func
 grid_start_first_cell:
+    cpsid   i
     // r0 -> r4-r11, pad, lr, then hardware frame
     ldmia   r0!, {r4-r11}
     ldmia   r0!, {r12, lr}
