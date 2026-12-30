@@ -44,7 +44,7 @@ def main() -> int:
     args = parser.parse_args()
 
     all_blocks: list[bytearray] = []
-    seen_addrs: dict[tuple[int | None, int], Path] = {}
+    seen_addrs: dict[tuple[int | None, int], tuple[Path, bytearray]] = {}
 
     for uf2_path in args.inputs:
         for block in read_uf2_blocks(uf2_path):
@@ -53,13 +53,16 @@ def main() -> int:
             addr_key = (key, target_addr)
 
             if addr_key in seen_addrs:
-                prev = seen_addrs[addr_key]
-                if prev != uf2_path:
-                    raise ValueError(
-                        f"Address overlap at 0x{target_addr:08X} (family={key}) "
-                        f"between {prev} and {uf2_path}"
-                    )
-            seen_addrs[addr_key] = uf2_path
+                prev_path, prev_block = seen_addrs[addr_key]
+                if prev_path != uf2_path:
+                    # RP2350 SDK UF2s share an identical absolute sentinel at 0x10FFFF00.
+                    if prev_block != block:
+                        raise ValueError(
+                            f"Address overlap at 0x{target_addr:08X} (family={key}) "
+                            f"between {prev_path} and {uf2_path}"
+                        )
+                    continue
+            seen_addrs[addr_key] = (uf2_path, block)
             all_blocks.append(block)
 
     # Count total blocks per Family ID

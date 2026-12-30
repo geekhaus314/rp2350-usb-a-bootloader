@@ -7,10 +7,11 @@ build/
 *.map
 *.dis
 
-# Generated SDK / linker files
+# Generated SDK files
 pico_sdk_import.cmake
 bootloader/memmap_bootloader.ld
 app/memmap_app.ld
+build-host/
 
 # IDE & OS
 .vscode/

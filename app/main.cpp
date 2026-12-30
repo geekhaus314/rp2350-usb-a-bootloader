@@ -1,28 +1,30 @@
-#include <iostream>
+#include "gridos/board.h"
+#include "gridos/cli.h"
+#include "gridos/config.h"
+#include "gridos/kernel.h"
 #include "pico/stdlib.h"
-#include "hardware/clocks.h"
 
 namespace {
-    constexpr uint32_t kSysClockKhz = 120000; // 120 MHz for PIO-USB compatibility
-    constexpr uint kPioUsbDpPin = 12;         // GP12 (D+)
-    constexpr uint kPioUsbDmPin = 13;         // GP13 (D-)
+alignas(8) uint32_t g_usb_stack[384];
+alignas(8) uint32_t g_cli_stack[1024];
+alignas(8) uint32_t g_heartbeat_stack[384];
+alignas(8) uint32_t g_fan_stack[512];
 }
 
 int main() {
-    set_sys_clock_khz(kSysClockKhz, true);
+    gridos::board_set_clock_khz(gridos::config::kDefaultSysKhz);
     stdio_init_all();
+    sleep_ms(1500);
 
-    // Give host a moment to enumerate USB-C serial
-    sleep_ms(2000);
+    gridos::kernel_init();
+    gridos::board_init();
+    gridos::fan_init();
+    gridos::cli_init();
 
-    std::cout << "Waveshare RP2350-USB-A online @ "
-              << clock_get_hz(clk_sys) / 1000000 << " MHz\n";
-    std::cout << "PIO-USB reserved pins -> D+: GP" << kPioUsbDpPin
-              << ", D-: GP" << kPioUsbDmPin << "\n";
+    gridos::cell_create("usb", gridos::usb_pump_run, nullptr, g_usb_stack, 384, 1, 0, false);
+    gridos::cell_create("cli", gridos::cli_run, nullptr, g_cli_stack, 1024, 3, 0, false);
+    gridos::cell_create("beat", gridos::heartbeat_run, nullptr, g_heartbeat_stack, 384, 5, 1, false);
+    gridos::cell_create("fan", gridos::fan_run, nullptr, g_fan_stack, 512, 4, 1, false);
 
-    uint32_t tick = 0;
-    while (true) {
-        std::cout << "heartbeat: " << tick++ << std::endl;
-        sleep_ms(1000);
-    }
+    gridos::kernel_start();
 }
