@@ -103,6 +103,8 @@ API surface used by the app: `cell_create`, `yield`, `sleep_ms`, mutex, semaphor
 
 USB CDC stays alive because the Pico SDK `stdio_usb` driver still runs `tud_task()` from its background IRQ. PendSV is lowest priority, so USB IRQs finish before a switch. The `usb` cell is a second line of defence if the CLI is busy.
 
+A 1 ms tick wakes expired sleepers and asks both cores to reschedule. Core 0 pends PendSV directly. Core 1 is woken through the inter-core FIFO so a sleeping cell on the other core does not wait for that core to yield on its own.
+
 Sleep is tick-assisted: a 1 ms repeating timer wakes expired sleepers and pends PendSV. `sleep_ms` marks the cell sleeping and yields.
 
 ## CLI

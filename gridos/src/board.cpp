@@ -7,6 +7,7 @@
 #include "hardware/dma.h"
 #include "hardware/pio.h"
 #include "hardware/pwm.h"
+#include "hardware/sync.h"
 #include "pico/stdlib.h"
 #include "ws2812.pio.h"
 
@@ -37,6 +38,7 @@ bool g_spinning = false;
 volatile bool g_heartbeat_on = true;
 volatile uint32_t g_heartbeat_count = 0;
 bool g_board_ready = false;
+spin_lock_t* g_adc_lock = nullptr;
 
 void led_program_clock() {
     int cycles_per_bit = ws2812_T1 + ws2812_T2 + ws2812_T3;
@@ -50,6 +52,7 @@ void led_push() {
                 (static_cast<uint32_t>(g_led_b) << 8);
     dma_channel_set_read_addr(g_led_dma, &g_led_grb, true);
     dma_channel_wait_for_finish_blocking(g_led_dma);
+    busy_wait_us(80);  // WS2812 latch needs a >50 us low period
 }
 
 void fan_apply_pwm_hw(uint8_t duty) {
@@ -116,6 +119,7 @@ void fan_drive(uint8_t duty) {
 }  // namespace
 
 void board_init() {
+    g_adc_lock = spin_lock_instance(spin_lock_claim_unused(true));
     adc_init();
     adc_set_temp_sensor_enabled(true);
 
@@ -227,8 +231,15 @@ FanStatus fan_status() {
 }
 
 float board_temp_c() {
+    uint32_t save = 0;
+    if (g_adc_lock) {
+        save = spin_lock_blocking(g_adc_lock);
+    }
     adc_select_input(ADC_TEMPERATURE_CHANNEL_NUM);
     uint16_t raw = adc_read();
+    if (g_adc_lock) {
+        spin_unlock(g_adc_lock, save);
+    }
     const float conversion = 3.3f / 4096.0f;
     float voltage = raw * conversion;
     return 27.0f - (voltage - 0.706f) / 0.001721f;
