@@ -64,7 +64,7 @@ cmake -S . -B build -G Ninja
 cmake --build build
 ```
 
-Put the board in BOOTSEL mode (hold **BOOT** while plugging it in, or hold **BOOT** and tap **RESET**). Find its mass-storage partition; this example assumes the Pico appears as `/dev/sdb` with partition `/dev/sdb1`:
+Put the board in BOOTSEL mode (hold **BOOT** while plugging it in, or hold **BOOT** and tap **RESET**). This setup assumes the Pico is `/dev/sdb`, with its RP2350 filesystem partition at `/dev/sdb1`:
 
 ```bash
 lsblk -o NAME,TRAN,SIZE,FSTYPE,LABEL,MOUNTPOINTS /dev/sdb
@@ -86,7 +86,7 @@ sync
 udisksctl unmount -b "$PICO_PARTITION"
 ```
 
-Check the device with `lsblk` before proceeding and change `/dev/sdb` and `/dev/sdb1` if Linux assigned different names. Copy the UF2 to the mounted `RP2350` filesystem; **do not write it to the raw `/dev/sdb` device**. To monitor the USB-C CDC CLI, find the serial device with `ls -l /dev/serial/by-id/` and open it with a terminal program such as `picocom -b 115200 /dev/ttyACM0` (replace the device path as needed). Once gridOS is running, its `bootsel` command re-enters BOOTSEL mode for subsequent command-line updates.
+Confirm the device and partition with `lsblk` before proceeding. Copy the UF2 to the mounted `RP2350` filesystem on `/dev/sdb1`; **do not write it to the raw `/dev/sdb` device**. To monitor the USB-C CDC CLI, find the serial device with `ls -l /dev/serial/by-id/` and open it with a terminal program such as `picocom -b 115200 /dev/ttyACM0` (replace the serial device path as needed). Once gridOS is running, its `bootsel` command re-enters BOOTSEL mode for subsequent command-line updates.
 
 ## Bootloader handoff
 
