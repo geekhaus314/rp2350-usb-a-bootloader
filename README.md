@@ -45,6 +45,49 @@ cmake -S tests -B build-host && cmake --build build-host && ctest --test-dir bui
 2. Copy `build/rp2350_combined.uf2` onto the drive.
 3. Open a serial monitor on the USB-C CDC port. The CLI does not depend on a fixed baud rate.
 
+### Linux command-line setup and flash
+
+From a Linux terminal, install the build tools, clone this repository and the Pico SDK, then build the combined UF2:
+
+```bash
+sudo apt-get update
+sudo apt-get install -y git cmake ninja-build gcc-arm-none-eabi \
+  libnewlib-arm-none-eabi libstdc++-arm-none-eabi-newlib python3 udisks2 picocom
+mkdir -p ~/src
+cd ~/src
+git clone https://github.com/geekhaus314/rp2350-usb-a-bootloader.git
+git clone --depth 1 --recurse-submodules https://github.com/raspberrypi/pico-sdk.git
+cd rp2350-usb-a-bootloader
+export PICO_SDK_PATH="$HOME/src/pico-sdk"
+./scripts/setup_linker.sh
+cmake -S . -B build -G Ninja
+cmake --build build
+```
+
+Put the board in BOOTSEL mode (hold **BOOT** while plugging it in, or hold **BOOT** and tap **RESET**). This setup assumes the Pico is `/dev/sdb`, with its RP2350 filesystem partition at `/dev/sdb1`:
+
+```bash
+lsblk -o NAME,TRAN,SIZE,FSTYPE,LABEL,MOUNTPOINTS /dev/sdb
+PICO_PARTITION=/dev/sdb1
+test "$(lsblk -no LABEL "$PICO_PARTITION")" = RP2350 || {
+  echo "That partition is not labeled RP2350; check lsblk and set PICO_PARTITION correctly." >&2
+  exit 1
+}
+if ! findmnt -rn -S "$PICO_PARTITION" -o TARGET >/dev/null; then
+  udisksctl mount -b "$PICO_PARTITION"
+fi
+PICO_MOUNT="$(findmnt -rn -S "$PICO_PARTITION" -o TARGET)"
+test -n "$PICO_MOUNT" || {
+  echo "Could not find the mounted RP2350 drive." >&2
+  exit 1
+}
+cp build/rp2350_combined.uf2 "$PICO_MOUNT/"
+sync
+udisksctl unmount -b "$PICO_PARTITION"
+```
+
+Confirm the device and partition with `lsblk` before proceeding. Copy the UF2 to the mounted `RP2350` filesystem on `/dev/sdb1`; **do not write it to the raw `/dev/sdb` device**. To monitor the USB-C CDC CLI, find the serial device with `ls -l /dev/serial/by-id/` and open it with a terminal program such as `picocom -b 115200 /dev/ttyACM0` (replace the serial device path as needed). Once gridOS is running, its `bootsel` command re-enters BOOTSEL mode for subsequent command-line updates.
+
 ## Bootloader handoff
 
 On RP2350, `rom_chain_image()` does not jump to a raw flash address the way an RP2040 bootloader jump would.
